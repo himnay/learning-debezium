@@ -21,15 +21,21 @@ flowchart TD
 2. 🔄 [The problem CDC solves: dual writes](#2-the-problem-cdc-solves-dual-writes)
 3. 🔄 [Why Debezium?](#3-why-debezium)
 4. 🗄️ [How Debezium captures changes from PostgreSQL](#4-how-debezium-captures-changes-from-postgresql)
-5. 🏗️ [Project architecture](#5-project-architecture)
-6. 💡 [Anatomy of a change event](#6-anatomy-of-a-change-event)
-7. 🏗️ [Design decisions in this repo](#7-design-decisions-in-this-repo)
-8. 🚀 [Running the project](#8-running-the-project)
-9. ⚙️ [Configuration profiles](#9-configuration-profiles)
-10. 🧪 [Testing](#10-testing)
-11. 🔹 [Operating the connector](#11-operating-the-connector)
-12. ⚠️ [Production considerations & pitfalls](#12-production-considerations--pitfalls)
-13. 📚 [Further reading](#13-further-reading)
+5. 🔬 [Internals: Debezium 3.6 PostgreSQL connector](#debezium-internals)
+    - 5.1 [Module map](#debezium-internals-1)
+    - 5.2 [Design](#debezium-internals-2)
+    - 5.3 [Startup, snapshot, streaming — sequence](#debezium-internals-3)
+    - 5.4 [From a WAL message to a Kafka record](#debezium-internals-4)
+    - 5.5 [Design patterns and principles in Debezium](#debezium-internals-5)
+6. 🏗️ [Project architecture](#5-project-architecture)
+7. 💡 [Anatomy of a change event](#6-anatomy-of-a-change-event)
+8. 🏗️ [Design decisions in this repo](#7-design-decisions-in-this-repo)
+9. 🚀 [Running the project](#8-running-the-project)
+10. ⚙️ [Configuration profiles](#9-configuration-profiles)
+11. 🧪 [Testing](#10-testing)
+12. 🔹 [Operating the connector](#11-operating-the-connector)
+13. ⚠️ [Production considerations & pitfalls](#12-production-considerations--pitfalls)
+14. 📚 [Further reading](#13-further-reading)
 
 ---
 
@@ -206,8 +212,183 @@ Lifecycle on `docker compose up`:
 3. `order-service` boots, Flyway creates the `orders` table — because the publication covers *all tables*, changes flow immediately with no connector restart
 4. Every committed change to `orders` appears on the Kafka topic `orders-db.public.orders` within milliseconds
 
+<a id="debezium-internals"></a>
+
+## <span style="color:hsl(270,70%,62%)">5. 🔬 Internals: Debezium 3.6 PostgreSQL connector</span>
+
+Read from `debezium-connector-postgres` and `debezium-connector-common` 3.6.4.Final, the line the
+`quay.io/debezium/connect:3.6` image runs. The previous section is the database side; this is what happens inside
+the Kafka Connect worker.
+
+<a id="debezium-internals-1"></a>
+
+### 5.1 Module map
+
+| Module / package | Key types | Job |
+|---|---|---|
+| `connector.postgresql` | `PostgresConnector` (Kafka Connect `SourceConnector`), `PostgresConnectorTask` (`BaseSourceTask`), `PostgresConnectorConfig`, `PostgresSchema`, `PostgresOffsetContext`, `SourceInfo` | the connector Kafka Connect instantiates; config, table schemas, offsets |
+| `connector.postgresql` (sources) | `PostgresSnapshotChangeEventSource`, `PostgresStreamingChangeEventSource`, `PostgresChangeEventSourceCoordinator`, `PostgresChangeRecordEmitter` | snapshot phase, streaming phase, and turning one row change into a Connect record |
+| `connector.postgresql.connection` | `PostgresReplicationConnection`, `ReplicationStream`, `Lsn`, `WalPositionLocator`, `MessageDecoder` | the replication protocol connection, slot and publication management |
+| `connector.postgresql.connection.pgoutput` | `PgOutputMessageDecoder`, `PgOutputReplicationMessage` | decodes the binary `pgoutput` messages |
+| `pipeline` (common) | `ChangeEventSourceCoordinator`, `EventDispatcher`, `DataChangeEvent`, `ErrorHandler`, `txmetadata.TransactionMonitor`, `signal.SignalProcessor` | the connector-independent pipeline every Debezium connector shares |
+| `connector.base` (common) | `ChangeEventQueue` | bounded hand-off between the capture thread and Kafka Connect's `poll()` |
+| `data` / `heartbeat` (common) | `Envelope` (`before`, `after`, `source`, `op`, `ts_ms`, `transaction`), `Heartbeat` | the event format and keep-alive records |
+
+<a id="debezium-internals-2"></a>
+
+### 5.2 Design
+
+```mermaid
+classDiagram
+    direction LR
+    class SourceTask {
+        <<Kafka Connect>>
+        start(config) / poll() List~SourceRecord~ / commit()
+    }
+    class PostgresConnectorTask {
+        -ChangeEventQueue queue
+        -ReplicationConnection replicationConnection
+        start(config) → coordinator
+        doPoll() → queue.poll()
+    }
+    class ChangeEventSourceCoordinator {
+        +start(taskContext, queue, metadataProvider)
+        #executeChangeEventSources(...)
+        +commitOffset(partition, offset)
+    }
+    class PostgresSnapshotChangeEventSource {
+        snapshot in REPEATABLE READ on the slot's exported snapshot
+    }
+    class PostgresStreamingChangeEventSource {
+        execute(context, partition, offset)
+        processMessages(...)
+        commitOffset(...) → flushLsn
+    }
+    class PostgresReplicationConnection {
+        createReplicationSlot() / initPublication()
+        startStreaming(lsn, walPosition) ReplicationStream
+    }
+    class PgOutputMessageDecoder {
+        B C R I U D T Y O M messages
+    }
+    class EventDispatcher {
+        dispatchDataChangeEvent(...)
+        filter · transaction monitor · heartbeat
+    }
+    class ChangeEventQueue {
+        maxQueueSize 8192
+        maxBatchSize 2048
+        pollInterval 500 ms
+        doEnqueue() blocks when full
+    }
+    SourceTask <|-- PostgresConnectorTask
+    PostgresConnectorTask --> ChangeEventSourceCoordinator
+    PostgresConnectorTask --> ChangeEventQueue : poll()
+    ChangeEventSourceCoordinator --> PostgresSnapshotChangeEventSource
+    ChangeEventSourceCoordinator --> PostgresStreamingChangeEventSource
+    PostgresStreamingChangeEventSource --> PostgresReplicationConnection
+    PostgresReplicationConnection --> PgOutputMessageDecoder
+    PostgresSnapshotChangeEventSource --> EventDispatcher
+    PostgresStreamingChangeEventSource --> EventDispatcher
+    EventDispatcher --> ChangeEventQueue : enqueue
+```
+
+- ***Two threads, one queue*** — the coordinator's thread reads the database (snapshot, then WAL) and pushes
+  `DataChangeEvent`s into `ChangeEventQueue`; Kafka Connect's worker thread calls `task.poll()`, which drains up to
+  `max.batch.size` (2048) records every `poll.interval.ms` (500 ms). A full queue (`max.queue.size` 8192) blocks the
+  reader — backpressure all the way to the replication stream, so Postgres keeps the WAL instead of Debezium
+  buffering it in memory.
+
+<a id="debezium-internals-3"></a>
+
+### 5.3 Startup, snapshot, streaming — sequence
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant KC as Kafka Connect worker
+    participant T as PostgresConnectorTask
+    participant RC as PostgresReplicationConnection
+    participant PG as PostgreSQL
+    participant CO as ChangeEventSourceCoordinator
+    participant SN as SnapshotChangeEventSource
+    participant ST as StreamingChangeEventSource
+    participant Q as ChangeEventQueue
+
+    KC->>T: start(config) (orders-connector.json)
+    T->>T: read last offset (LSN, txId) from the connect-offsets topic
+    T->>PG: check wal_level = logical
+    T->>RC: create slot if missing: CREATE_REPLICATION_SLOT "orders_slot" LOGICAL pgoutput (exports a snapshot)
+    RC->>PG: CREATE PUBLICATION … FOR ALL TABLES (publication.autocreate.mode=all_tables)
+    T->>CO: start coordinator thread
+    CO->>SN: snapshot needed? (snapshot.mode=initial and no offset yet)
+    SN->>PG: BEGIN · SET TRANSACTION ISOLATION LEVEL REPEATABLE READ · SET TRANSACTION SNAPSHOT '<exported>'
+    SN->>PG: SELECT * FROM public.orders
+    SN->>Q: one op=r event per row, offset marks snapshot progress
+    CO->>ST: execute(): startStreaming(from the slot's consistent point / stored LSN)
+    loop forever
+        ST->>PG: read replication stream (readPending)
+        PG-->>ST: pgoutput B (begin) · R (relation) · I/U/D (row) · C (commit)
+        ST->>ST: decode → PostgresChangeRecordEmitter → EventDispatcher (table filter, envelope, tx metadata)
+        ST->>Q: op=c / u / d (+ tombstone on delete: tombstones.on.delete=true)
+    end
+    KC->>T: poll() → batch of SourceRecords → topic orders-db.public.orders
+    KC->>T: commit() after Kafka acked the batch and offsets were written
+    T->>ST: commitOffset(offset) → replicationStream.flushLsn(commit LSN)
+    ST->>PG: standby status update: flushed LSN → slot's confirmed_flush_lsn advances, old WAL can be recycled
+```
+
+- ***Snapshot and stream meet without gaps*** — creating the slot ***exports a snapshot***; the snapshot transaction
+  reads the tables `AS OF` exactly that point (`SET TRANSACTION SNAPSHOT`, `REPEATABLE READ`), and streaming starts
+  from the slot's consistent point. Every row is seen once: either as `op=r` or as a later change.
+- ***Offsets are LSNs*** — `SourceInfo` records `lsn`, `txId`, `ts_usec`; the Connect offset stores
+  `lsn_commit` / `lsn_proc` (last commit LSN / last completely processed LSN). On restart Debezium skips WAL up to
+  the stored position (`WalPositionLocator` / `searchWalPosition`).
+- ***Postgres only forgets what Kafka has*** — the slot's `confirmed_flush_lsn` moves only in `commitOffset`, i.e.
+  after Kafka Connect committed the offsets for records Kafka acknowledged. Delivery is therefore
+  ***at-least-once***: a crash between the Kafka write and the LSN flush replays those changes, which is why
+  consumers (`order-processor`) must be idempotent.
+
+<a id="debezium-internals-4"></a>
+
+### 5.4 From a WAL message to a Kafka record
+
+| `pgoutput` message | Byte | What Debezium does |
+|---|---|---|
+| Begin | `B` | starts a transaction context (`txId`, commit time) |
+| Relation | `R` | caches column names/types for a table OID (`PgOutputRelationMetaData`) |
+| Insert / Update / Delete | `I` / `U` / `D` | builds `before`/`after` from the cached relation; `op` = `c` / `u` / `d` |
+| Truncate | `T` | `op=t` — but skipped by default (`skipped.operations` defaults to `t`) |
+| Commit | `C` | closes the transaction; its LSN is the offset that gets flushed |
+| Type / Origin / Message | `Y` / `O` / `M` | type metadata, replication origin, `pg_logical_emit_message` payloads |
+
+- ***`before` on updates/deletes needs `REPLICA IDENTITY`*** — with the default (primary key only) `before` holds
+  just the key columns; `REPLICA IDENTITY FULL` makes Postgres log the whole old row.
+- ***The record*** — key = primary key struct; value = `Envelope` (`before`, `after`, `source`, `op`, `ts_ms`,
+  optional `transaction`); with `value.converter.schemas.enable=false` (this repo) the JSON is just that payload,
+  which is what `OrderChangeEvent` maps.
+
+<a id="debezium-internals-5"></a>
+
+### 5.5 Design patterns and principles in Debezium
+
+| Pattern / principle | Where | What it buys |
+|---|---|---|
+| ***Change Data Capture via log tailing*** | logical replication slot + `pgoutput` | changes captured from the commit log, no triggers, no polling queries, no dual writes |
+| ***Template Method*** | `ChangeEventSourceCoordinator.executeChangeEventSources` (snapshot then stream), `AbstractSnapshotChangeEventSource`, `AbstractChangeRecordEmitter` | every connector (Postgres, MySQL, Oracle, …) reuses one lifecycle and fills in DB-specific steps |
+| ***Abstract Factory*** | `ChangeEventSourceFactory` (`PostgresChangeEventSourceFactory`) creating the snapshot/streaming/incremental sources | the coordinator stays database-agnostic |
+| ***Strategy*** | `MessageDecoder` (`pgoutput`, `decoderbufs`), `Snapshotter` / snapshot modes, `TopicNamingStrategy`, value converters | swap decoding plugin, snapshot policy or topic names by config |
+| ***Producer–consumer with a bounded buffer*** | `ChangeEventQueue` between capture thread and `poll()` | decouples DB reading from Kafka writing; a full queue applies backpressure to the WAL reader |
+| ***Mediator / dispatcher*** | `EventDispatcher` (filtering, schema changes, transaction metadata, heartbeats, signals) | one place routes every event to the queue |
+| ***Envelope (event-carried state transfer)*** | `Envelope` with `before`/`after`/`source`/`op` | consumers get full state, not just "something changed" |
+| ***Checkpointing / offsets*** | `OffsetContext` + Kafka Connect offset storage + `flushLsn` | resume exactly where processing stopped; WAL retention tied to progress |
+| ***Observer*** | `DataChangeEventListener`, snapshot/streaming metrics MXBeans, notifications | JMX metrics and progress without coupling |
+| ***Heartbeat*** | `heartbeat.interval.ms` (`Heartbeat`) | keeps the slot moving when captured tables are idle but others aren't, so WAL doesn't pile up |
+| ***Signals (command channel)*** | `SignalProcessor` (`signal.data.collection`, Kafka, JMX) | ad-hoc and incremental snapshots on a running connector |
+| ***At-least-once + idempotent consumer*** | LSN flushed after Kafka commit | no lost changes; duplicates possible on crash, handled downstream |
+
 <a id="5-project-architecture"></a>
-## <span style="color:hsl(130,80%,58%)">5. 🏗️ Project architecture</span>
+## <span style="color:hsl(130,80%,58%)">6. 🏗️ Project architecture</span>
 
 ### <span style="color:hsl(268,80%,58%)">Modules</span>
 
@@ -252,7 +433,7 @@ sequenceDiagram
 ```
 
 <a id="6-anatomy-of-a-change-event"></a>
-## <span style="color:hsl(320,80%,58%)">6. 💡 Anatomy of a change event</span>
+## <span style="color:hsl(320,80%,58%)">7. 💡 Anatomy of a change event</span>
 
 The connector runs with `value.converter.schemas.enable=false` (no verbose inline schema)
 and `decimal.handling.mode=string` (NUMERIC arrives as `"1299.99"` instead of base64-encoded
@@ -296,7 +477,7 @@ The message **key** is the primary key (`{"id": 1}`), which puts all events for 
 the same partition — Kafka then guarantees consumers see that order's changes **in order**.
 
 <a id="7-design-decisions-in-this-repo"></a>
-## <span style="color:hsl(98,80%,58%)">7. 🏗️ Design decisions in this repo</span>
+## <span style="color:hsl(98,80%,58%)">8. 🏗️ Design decisions in this repo</span>
 
 | Decision                                                         | Why                                                                                                                                                                                                                                                             |
 |------------------------------------------------------------------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
@@ -311,7 +492,7 @@ the same partition — Kafka then guarantees consumers see that order's changes 
 | One-shot `connect-init` service                                  | `docker compose up -d` yields a fully wired pipeline, no manual REST call                                                                                                                                                                                       |
 
 <a id="8-running-the-project"></a>
-## <span style="color:hsl(235,80%,58%)">8. 🚀 Running the project</span>
+## <span style="color:hsl(235,80%,58%)">9. 🚀 Running the project</span>
 
 ```bash
 # 1. Infrastructure (connector registers automatically)
@@ -353,7 +534,7 @@ UIs:
 </ul>
 
 <a id="9-configuration-profiles"></a>
-## <span style="color:hsl(150,80%,58%)">9. ⚙️ Configuration profiles</span>
+## <span style="color:hsl(150,80%,58%)">10. ⚙️ Configuration profiles</span>
 
 `application.yml` holds one complete section per profile, separated by `---` and selected with
 `spring.config.activate.on-profile` (there are no shared defaults):
@@ -374,7 +555,7 @@ mvn spring-boot:run -pl order-service -Dspring-boot.run.profiles=prod
 ```
 
 <a id="10-testing"></a>
-## <span style="color:hsl(288,80%,58%)">10. 🧪 Testing</span>
+## <span style="color:hsl(288,80%,58%)">11. 🧪 Testing</span>
 
 ```bash
 mvn test
@@ -391,7 +572,7 @@ Test sources follow the house convention: `src/test/java/unit` and `src/test/jav
 wired via `build-helper-maven-plugin`. Integration tests need Docker.
 
 <a id="11-operating-the-connector"></a>
-## <span style="color:hsl(65,80%,50%)">11. 🔹 Operating the connector</span>
+## <span style="color:hsl(65,80%,50%)">12. 🔹 Operating the connector</span>
 
 Everything is driven through the Kafka Connect REST API (also available in the Insomnia
 collection):
@@ -424,7 +605,7 @@ SELECT pg_size_pretty(pg_wal_lsn_diff(pg_current_wal_lsn(), confirmed_flush_lsn)
 ```
 
 <a id="12-production-considerations--pitfalls"></a>
-## <span style="color:hsl(203,80%,58%)">12. ⚠️ Production considerations & pitfalls</span>
+## <span style="color:hsl(203,80%,58%)">13. ⚠️ Production considerations & pitfalls</span>
 
 <ul>
 
@@ -460,7 +641,7 @@ SELECT pg_size_pretty(pg_wal_lsn_diff(pg_current_wal_lsn(), confirmed_flush_lsn)
 </ul>
 
 <a id="13-further-reading"></a>
-## <span style="color:hsl(340,80%,58%)">13. 📚 Further reading</span>
+## <span style="color:hsl(340,80%,58%)">14. 📚 Further reading</span>
 
 <ul>
 
