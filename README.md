@@ -224,7 +224,7 @@ the Kafka Connect worker.
 
 <a id="debezium-internals-1"></a>
 
-### 5.1 Module map
+### <span style="color:hsl(20,80%,58%)">5.1 Module map</span>
 
 | Module / package | Key types | Job |
 |---|---|---|
@@ -238,7 +238,7 @@ the Kafka Connect worker.
 
 <a id="debezium-internals-2"></a>
 
-### 5.2 Design
+### <span style="color:hsl(80,80%,50%)">5.2 Design</span>
 
 ```mermaid
 classDiagram
@@ -303,7 +303,7 @@ classDiagram
 
 <a id="debezium-internals-3"></a>
 
-### 5.3 Startup, snapshot, streaming — sequence
+### <span style="color:hsl(300,70%,60%)">5.3 Startup, snapshot, streaming — sequence</span>
 
 ```mermaid
 sequenceDiagram
@@ -353,7 +353,7 @@ sequenceDiagram
 
 <a id="debezium-internals-4"></a>
 
-### 5.4 From a WAL message to a Kafka record
+### <span style="color:hsl(165,80%,45%)">5.4 From a WAL message to a Kafka record</span>
 
 | `pgoutput` message | Byte | What Debezium does |
 |---|---|---|
@@ -372,7 +372,7 @@ sequenceDiagram
 
 <a id="debezium-internals-5"></a>
 
-### 5.5 Design patterns and principles in Debezium
+### <span style="color:hsl(45,80%,50%)">5.5 Design patterns and principles in Debezium</span>
 
 | Pattern / principle | Where | What it buys |
 |---|---|---|
