@@ -15,7 +15,8 @@ flowchart TD
 
 ---
 
-## <span style="color:hsl(163,80%,58%)">Table of contents</span>
+<a id="table-of-contents"></a>
+## <span style="color:hsl(163,80%,58%)"><a name="h-00-table-of-contents"><img src="images/icons/heading/README/00-table-of-contents.svg" height="36" align="middle" alt="Table of contents"></a></span>
 
 1. 🔄 [What is Change Data Capture?](#1-what-is-change-data-capture)
 2. 🔄 [The problem CDC solves: dual writes](#2-the-problem-cdc-solves-dual-writes)
@@ -40,7 +41,7 @@ flowchart TD
 ---
 
 <a id="1-what-is-change-data-capture"></a>
-## <span style="color:hsl(300,80%,58%)">1. 🔄 What is Change Data Capture?</span>
+## <span style="color:hsl(300,80%,58%)">1. 🔄 <a name="h-01-what-is-change-data-capture"><img src="images/icons/heading/README/01-what-is-change-data-capture.svg" height="36" align="middle" alt="What is Change Data Capture?"></a></span>
 
 Change Data Capture is a pattern for observing every insert, update, and delete committed
 to a database and turning each one into an **event** that other systems can consume. Instead
@@ -81,7 +82,7 @@ Typical CDC use cases:
 </ul>
 
 <a id="2-the-problem-cdc-solves-dual-writes"></a>
-## <span style="color:hsl(78,80%,58%)">2. 🔄 The problem CDC solves: dual writes</span>
+## <span style="color:hsl(78,80%,58%)">2. 🔄 <a name="h-02-the-problem-cdc-solves-dual-writes"><img src="images/icons/heading/README/02-the-problem-cdc-solves-dual-writes.svg" height="36" align="middle" alt="The problem CDC solves: dual writes"></a></span>
 
 The naive way to "save data and tell others about it" is to do both from application code:
 
@@ -131,7 +132,7 @@ or phantom events per billion transactions.
 > `orders` table directly for simplicity; the mechanics are identical.
 
 <a id="3-why-debezium"></a>
-## <span style="color:hsl(215,80%,58%)">3. 🔄 Why Debezium?</span>
+## <span style="color:hsl(215,80%,58%)">3. 🔄 <a name="h-03-why-debezium"><img src="images/icons/heading/README/03-why-debezium.svg" height="36" align="middle" alt="Why Debezium?"></a></span>
 
 [Debezium](https://debezium.io) is the de-facto standard open-source CDC platform, started
 at Red Hat, now used at massive scale (Shopify, Vimeo, and many others). As of **September 2026
@@ -170,7 +171,7 @@ Alternatives and where they fit:
 | Native logical replication | Postgres→Postgres only; no Kafka, no event fan-out                                 |
 
 <a id="4-how-debezium-captures-changes-from-postgresql"></a>
-## <span style="color:hsl(353,80%,58%)">4. 🗄️ How Debezium captures changes from PostgreSQL</span>
+## <span style="color:hsl(353,80%,58%)">4. 🗄️ <a name="h-04-how-debezium-captures-changes-from-postgresql"><img src="images/icons/heading/README/04-how-debezium-captures-changes-from-postgresql.svg" height="36" align="middle" alt="How Debezium captures changes from PostgreSQL"></a></span>
 
 PostgreSQL writes every change to its **Write-Ahead Log (WAL)** before applying it — that is
 how it guarantees durability. With `wal_level=logical`, Postgres additionally writes enough
@@ -214,7 +215,8 @@ Lifecycle on `docker compose up`:
 
 <a id="debezium-internals"></a>
 
-## <span style="color:hsl(270,70%,62%)">5. 🔬 Internals: Debezium 3.6 PostgreSQL connector</span>
+<a id="5--internals-debezium-36-postgresql-connector"></a>
+## <span style="color:hsl(270,70%,62%)">5. 🔬 <a name="h-05-internals-debezium-3-6-postgresql-connector"><img src="images/icons/heading/README/05-internals-debezium-3-6-postgresql-connector.svg" height="36" align="middle" alt="Internals: Debezium 3.6 PostgreSQL connector"></a></span>
 
 Read from `debezium-connector-postgres` and `debezium-connector-common` 3.6.4.Final, the line the
 `quay.io/debezium/connect:3.6` image runs. The previous section is the database side; this is what happens inside
@@ -388,7 +390,7 @@ sequenceDiagram
 | ***At-least-once + idempotent consumer*** | LSN flushed after Kafka commit | no lost changes; duplicates possible on crash, handled downstream |
 
 <a id="5-project-architecture"></a>
-## <span style="color:hsl(130,80%,58%)">6. 🏗️ Project architecture</span>
+## <span style="color:hsl(130,80%,58%)">6. 🏗️ <a name="h-06-project-architecture"><img src="images/icons/heading/README/06-project-architecture.svg" height="36" align="middle" alt="Project architecture"></a></span>
 
 ### <span style="color:hsl(268,80%,58%)">Modules</span>
 
@@ -433,7 +435,7 @@ sequenceDiagram
 ```
 
 <a id="6-anatomy-of-a-change-event"></a>
-## <span style="color:hsl(320,80%,58%)">7. 💡 Anatomy of a change event</span>
+## <span style="color:hsl(320,80%,58%)">7. 💡 <a name="h-07-anatomy-of-a-change-event"><img src="images/icons/heading/README/07-anatomy-of-a-change-event.svg" height="36" align="middle" alt="Anatomy of a change event"></a></span>
 
 The connector runs with `value.converter.schemas.enable=false` (no verbose inline schema)
 and `decimal.handling.mode=string` (NUMERIC arrives as `"1299.99"` instead of base64-encoded
@@ -477,7 +479,7 @@ The message **key** is the primary key (`{"id": 1}`), which puts all events for 
 the same partition — Kafka then guarantees consumers see that order's changes **in order**.
 
 <a id="7-design-decisions-in-this-repo"></a>
-## <span style="color:hsl(98,80%,58%)">8. 🏗️ Design decisions in this repo</span>
+## <span style="color:hsl(98,80%,58%)">8. 🏗️ <a name="h-08-design-decisions-in-this-repo"><img src="images/icons/heading/README/08-design-decisions-in-this-repo.svg" height="36" align="middle" alt="Design decisions in this repo"></a></span>
 
 | Decision                                                         | Why                                                                                                                                                                                                                                                             |
 |------------------------------------------------------------------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
@@ -492,7 +494,7 @@ the same partition — Kafka then guarantees consumers see that order's changes 
 | One-shot `connect-init` service                                  | `docker compose up -d` yields a fully wired pipeline, no manual REST call                                                                                                                                                                                       |
 
 <a id="8-running-the-project"></a>
-## <span style="color:hsl(235,80%,58%)">9. 🚀 Running the project</span>
+## <span style="color:hsl(235,80%,58%)">9. 🚀 <a name="h-09-running-the-project"><img src="images/icons/heading/README/09-running-the-project.svg" height="36" align="middle" alt="Running the project"></a></span>
 
 ```bash
 # 1. Infrastructure (connector registers automatically)
@@ -534,7 +536,7 @@ UIs:
 </ul>
 
 <a id="9-configuration-profiles"></a>
-## <span style="color:hsl(150,80%,58%)">10. ⚙️ Configuration profiles</span>
+## <span style="color:hsl(150,80%,58%)">10. ⚙️ <a name="h-10-configuration-profiles"><img src="images/icons/heading/README/10-configuration-profiles.svg" height="36" align="middle" alt="Configuration profiles"></a></span>
 
 `application.yml` holds one complete section per profile, separated by `---` and selected with
 `spring.config.activate.on-profile` (there are no shared defaults):
@@ -555,7 +557,7 @@ mvn spring-boot:run -pl order-service -Dspring-boot.run.profiles=prod
 ```
 
 <a id="10-testing"></a>
-## <span style="color:hsl(288,80%,58%)">11. 🧪 Testing</span>
+## <span style="color:hsl(288,80%,58%)">11. 🧪 <a name="h-11-testing"><img src="images/icons/heading/README/11-testing.svg" height="36" align="middle" alt="Testing"></a></span>
 
 ```bash
 mvn test
@@ -572,7 +574,7 @@ Test sources follow the house convention: `src/test/java/unit` and `src/test/jav
 wired via `build-helper-maven-plugin`. Integration tests need Docker.
 
 <a id="11-operating-the-connector"></a>
-## <span style="color:hsl(65,80%,50%)">12. 🔹 Operating the connector</span>
+## <span style="color:hsl(65,80%,50%)">12. 🔹 <a name="h-12-operating-the-connector"><img src="images/icons/heading/README/12-operating-the-connector.svg" height="36" align="middle" alt="Operating the connector"></a></span>
 
 Everything is driven through the Kafka Connect REST API (also available in the Insomnia
 collection):
@@ -605,7 +607,7 @@ SELECT pg_size_pretty(pg_wal_lsn_diff(pg_current_wal_lsn(), confirmed_flush_lsn)
 ```
 
 <a id="12-production-considerations--pitfalls"></a>
-## <span style="color:hsl(203,80%,58%)">13. ⚠️ Production considerations & pitfalls</span>
+## <span style="color:hsl(203,80%,58%)">13. ⚠️ <a name="h-13-production-considerations-pitfalls"><img src="images/icons/heading/README/13-production-considerations-pitfalls.svg" height="36" align="middle" alt="Production considerations &amp; pitfalls"></a></span>
 
 <ul>
 
@@ -641,7 +643,7 @@ SELECT pg_size_pretty(pg_wal_lsn_diff(pg_current_wal_lsn(), confirmed_flush_lsn)
 </ul>
 
 <a id="13-further-reading"></a>
-## <span style="color:hsl(340,80%,58%)">14. 📚 Further reading</span>
+## <span style="color:hsl(340,80%,58%)">14. 📚 <a name="h-14-further-reading"><img src="images/icons/heading/README/14-further-reading.svg" height="36" align="middle" alt="Further reading"></a></span>
 
 <ul>
 
