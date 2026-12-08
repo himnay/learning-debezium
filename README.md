@@ -407,7 +407,7 @@ OWASP profiles) — same conventions as the sibling `learning-*` projects.
 
 | Service        | Container               | Port | Notes                                                                                          |
 |----------------|-------------------------|------|------------------------------------------------------------------------------------------------|
-| `postgres`     | `debezium-postgres`     | 5432 | Postgres 19beta3 (still beta as of Sep 2026 — use 18 for anything stable), `wal_level=logical` |
+| `postgres`     | `debezium-postgres`     | 5432 | Postgres 19, `wal_level=logical` |
 | `kafka`        | `debezium-kafka`        | 9092 | `cp-kafka:8.3.2` (Kafka 4.2), KRaft only                                                       |
 | `connect`      | `debezium-connect`      | 8083 | Debezium Kafka Connect worker (`connect:3.6` → 3.6.3.Final)                                    |
 | `connect-init` | `debezium-connect-init` | —    | One-shot curl: registers the connector                                                         |
