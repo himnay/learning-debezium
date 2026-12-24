@@ -10,6 +10,7 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 import tools.jackson.databind.ObjectMapper;
@@ -46,6 +47,9 @@ class OrderControllerIntegrationTest {
     @Autowired
     private OrderRepository orderRepository;
 
+    @Autowired
+    private JdbcTemplate jdbcTemplate;
+
     @BeforeEach
     void setUp() {
         orderRepository.deleteAll();
@@ -63,10 +67,11 @@ class OrderControllerIntegrationTest {
                 .andReturn().getResponse().getContentAsString();
         var created = objectMapper.readValue(body, OrderResponse.class);
 
-        // read
-        mockMvc.perform(get("/api/v1/orders/{id}", created.id()))
+        // read: the same order, down to the last digit of its timestamps
+        var stored = mockMvc.perform(get("/api/v1/orders/{id}", created.id()))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.product").value("laptop"));
+                .andReturn().getResponse().getContentAsString();
+        assertThat(objectMapper.readValue(stored, OrderResponse.class)).isEqualTo(created);
 
         // update status
         mockMvc.perform(patch("/api/v1/orders/{id}/status", created.id())
@@ -82,9 +87,12 @@ class OrderControllerIntegrationTest {
         assertThat(orderRepository.count()).isZero();
     }
 
+    /** Without it, "before" is empty in the update events, and nothing else would fail. */
     @Test
-    void flywayMigration_appliedOnStartup() throws Exception {
-        mockMvc.perform(get("/api/v1/orders"))
-                .andExpect(status().isOk());
+    void flywayMigration_setsReplicaIdentityFull() {
+        var replicaIdentity = jdbcTemplate.queryForObject(
+                "SELECT relreplident FROM pg_class WHERE oid = 'orders'::regclass", String.class);
+
+        assertThat(replicaIdentity).isEqualTo("f");
     }
 }

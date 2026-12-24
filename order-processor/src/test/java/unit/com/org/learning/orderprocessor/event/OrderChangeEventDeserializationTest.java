@@ -28,14 +28,14 @@ class OrderChangeEventDeserializationTest {
                     "updated_at": "2026-07-11T10:15:30.123456Z"
                   },
                   "source": {
-                    "version": "3.1.0.Final",
+                    "version": "3.6.3.Final",
                     "connector": "postgresql",
                     "name": "orders-db",
                     "ts_ms": 1783937730123,
                     "db": "orders_db",
                     "schema": "public",
                     "table": "orders",
-                    "lsn": "24023928"
+                    "lsn": 24023928
                   },
                   "op": "c",
                   "ts_ms": 1783937730456
@@ -51,6 +51,7 @@ class OrderChangeEventDeserializationTest {
         assertThat(event.after().price()).isEqualByComparingTo(new BigDecimal("1299.99"));
         assertThat(event.after().status()).isEqualTo("NEW");
         assertThat(event.source().table()).isEqualTo("orders");
+        assertThat(event.source().lsn()).isEqualTo(24023928L);
     }
 
     @Test

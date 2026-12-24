@@ -17,6 +17,7 @@
     "slot.name": "orders_slot",
     "publication.autocreate.mode": "all_tables",
     "snapshot.mode": "initial",
+    "heartbeat.interval.ms": "10000",
 
     "decimal.handling.mode": "string",
     "tombstones.on.delete": "true",

@@ -20,7 +20,7 @@ public record OrderChangeEvent(
             String db,
             String schema,
             String table,
-            String lsn,
+            Long lsn,
             @JsonProperty("ts_ms") Long tsMs) {
     }
 }
