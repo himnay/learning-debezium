@@ -2,7 +2,7 @@
 
 A working example of **Change Data Capture (CDC)**. One Spring Boot service saves orders in PostgreSQL and knows nothing about Kafka. Debezium reads PostgreSQL's log and turns every saved change into a Kafka message. A second Spring Boot service receives those messages a moment later.
 
-<img src="images/diagrams/readme-01-learning-debezium-cdc.jpg" width="242" alt="learning-debezium-cdc">
+<img src="images/diagrams/readme-01-learning-debezium-cdc.jpg" width="259" alt="learning-debezium-cdc">
 
 This page explains why you would do that, shows it running, and then follows the questions that come up in practice: what is in an event, what if one arrives twice, what if Debezium stops, and what if the table changes.
 

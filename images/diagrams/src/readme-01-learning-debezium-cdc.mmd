@@ -1,5 +1,5 @@
 flowchart TD
-    OS[order-service] -->|"saves"| PG[(PostgreSQL)]
-    PG -->|"change log"| DBZ[Debezium]
-    DBZ -->|"one event per change"| K[(Kafka topic)]
-    K --> OP[order-processor]
+    OS[order-service] -->|"1. saves"| PG[(PostgreSQL)]
+    PG -->|"2. change log"| DBZ[Debezium]
+    DBZ -->|"3. one event per change"| K[(Kafka topic)]
+    K -->|"4"| OP[order-processor]
