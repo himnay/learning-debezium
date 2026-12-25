@@ -1,3 +1,15 @@
+# for all profiles
+logging:
+  file:
+    name: ${LOG_DIR:logs}/order-service.log
+  structured:
+    format:
+      file: logstash   # JSON in the file, for Splunk; the console keeps normal text
+    json:
+      add:
+        service: order-service   # to search by application in Splunk
+
+---
 server:
   port: 8080
 
