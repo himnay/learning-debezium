@@ -1,0 +1,8 @@
+sequenceDiagram
+    participant App as order service
+    participant DB as PostgreSQL
+    participant K as Kafka
+    App->>DB: insert order
+    DB-->>App: committed
+    Note over App: crashes here
+    App--xK: "order created" is never sent

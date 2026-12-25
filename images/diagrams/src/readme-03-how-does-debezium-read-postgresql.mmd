@@ -1,0 +1,14 @@
+sequenceDiagram
+    participant PG as PostgreSQL
+    participant D as Debezium
+    participant K as Kafka
+    Note over PG,D: first start
+    D->>PG: create publication and slot
+    D->>PG: read all existing rows
+    D->>K: one event per row (op = r)
+    Note over PG,D: from now on
+    PG->>D: committed change, at LSN 100
+    D->>K: event (op = c, u or d)
+    D->>K: store position 100
+    D->>PG: confirm 100
+    Note over PG: may delete the log before 100

@@ -1,0 +1,15 @@
+sequenceDiagram
+    participant T as PostgresConnectorTask
+    participant RC as PostgresReplicationConnection
+    participant PG as PostgreSQL
+    participant SN as SnapshotChangeEventSource
+    T->>T: look for a stored position: none
+    T->>PG: is wal_level = logical?
+    T->>RC: create the slot
+    RC->>PG: CREATE PUBLICATION ... FOR ALL TABLES
+    RC->>PG: CREATE_REPLICATION_SLOT "orders_slot"
+    PG-->>RC: position + name of an exported snapshot
+    T->>SN: start (in the coordinator's thread)
+    SN->>PG: SET TRANSACTION SNAPSHOT 'name'
+    SN->>PG: SELECT from each captured table
+    SN->>SN: one event per row (op = r)

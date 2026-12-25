@@ -2,13 +2,7 @@
 
 A working example of **Change Data Capture (CDC)**. One Spring Boot service saves orders in PostgreSQL and knows nothing about Kafka. Debezium reads PostgreSQL's log and turns every saved change into a Kafka message. A second Spring Boot service receives those messages a moment later.
 
-```mermaid
-flowchart LR
-    OS[order-service] -->|"saves"| PG[(PostgreSQL)]
-    PG -->|"change log"| DBZ[Debezium]
-    DBZ -->|"one event per change"| K[(Kafka topic)]
-    K --> OP[order-processor]
-```
+<img src="images/diagrams/readme-01-learning-debezium-cdc.jpg" width="242" alt="learning-debezium-cdc">
 
 This page explains why you would do that, shows it running, and then follows the questions that come up in practice: what is in an event, what if one arrives twice, what if Debezium stops, and what if the table changes.
 
@@ -52,16 +46,7 @@ How the connector works inside, with its classes and patterns, has its own page:
 
 A service often has to do two things: save an order, and tell other services about it. The obvious solution is to write to the database and then send a message to Kafka. But these are two separate systems, and no transaction covers both. If the service crashes between the two steps, they disagree:
 
-```mermaid
-sequenceDiagram
-    participant App as order service
-    participant DB as PostgreSQL
-    participant K as Kafka
-    App->>DB: insert order
-    DB-->>App: committed
-    Note over App: crashes here
-    App--xK: "order created" is never sent
-```
+<img src="images/diagrams/readme-02-which-problem-does-cdc-solve.jpg" width="722" alt="Which problem does CDC solve?">
 
 The order exists, but nobody hears about it. Sending the message first doesn't help: then a failed insert leaves a message about an order that doesn't exist. This is called the **dual-write problem**. Retrying makes it rarer, but doesn't remove it, because the retry can be lost in the crash too.
 
@@ -104,22 +89,7 @@ Five terms are enough to follow the rest of this page:
 
 The log holds only recent changes. So on its first start the connector reads the rows that already exist, which is called the **snapshot**, and then follows the log from exactly that point:
 
-```mermaid
-sequenceDiagram
-    participant PG as PostgreSQL
-    participant D as Debezium
-    participant K as Kafka
-    Note over PG,D: first start
-    D->>PG: create publication and slot
-    D->>PG: read all existing rows
-    D->>K: one event per row (op = r)
-    Note over PG,D: from now on
-    PG->>D: committed change, at LSN 100
-    D->>K: event (op = c, u or d)
-    D->>K: store position 100
-    D->>PG: confirm 100
-    Note over PG: may delete the log before 100
-```
+<img src="images/diagrams/readme-03-how-does-debezium-read-postgresql.jpg" width="934" alt="How does Debezium read PostgreSQL?">
 
 The last three steps are the important ones. The position is stored twice: in Kafka, so that Debezium knows where to continue, and in the slot, so that PostgreSQL knows what it may delete. Because the confirmation comes last, a crash at any moment can repeat an event but not lose one.
 

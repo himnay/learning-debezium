@@ -1,0 +1,15 @@
+sequenceDiagram
+    participant PG as PostgreSQL
+    participant ST as StreamingChangeEventSource
+    participant T as PostgresConnectorTask
+    participant KC as Kafka Connect
+    loop for each committed transaction
+        PG->>ST: begin, changed rows, commit
+        ST->>T: events, through the queue
+    end
+    KC->>T: poll()
+    T-->>KC: a batch of records
+    KC->>KC: write records to Kafka, then store the position
+    KC->>T: commit: the position is stored
+    T->>ST: commitOffset(position)
+    ST->>PG: flushed up to this LSN

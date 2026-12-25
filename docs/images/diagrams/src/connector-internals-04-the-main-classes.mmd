@@ -1,0 +1,52 @@
+classDiagram
+    direction TB
+    class SourceTask {
+        <<Kafka Connect>>
+        start(config) / poll() List~SourceRecord~ / commit()
+    }
+    class PostgresConnectorTask {
+        -ChangeEventQueue queue
+        -ReplicationConnection replicationConnection
+        start(config) → coordinator
+        doPoll() → queue.poll()
+    }
+    class ChangeEventSourceCoordinator {
+        +start(taskContext, queue, metadataProvider)
+        #executeChangeEventSources(...)
+        +commitOffset(partition, offset)
+    }
+    class PostgresSnapshotChangeEventSource {
+        snapshot in REPEATABLE READ on the slot's exported snapshot
+    }
+    class PostgresStreamingChangeEventSource {
+        execute(context, partition, offset)
+        processMessages(...)
+        commitOffset(...) → flushLsn
+    }
+    class PostgresReplicationConnection {
+        createReplicationSlot() / initPublication()
+        startStreaming(lsn, walPosition) ReplicationStream
+    }
+    class PgOutputMessageDecoder {
+        B C R I U D T Y O M messages
+    }
+    class EventDispatcher {
+        dispatchDataChangeEvent(...)
+        filter · transaction monitor · heartbeat
+    }
+    class ChangeEventQueue {
+        maxQueueSize 8192
+        maxBatchSize 2048
+        pollInterval 500 ms
+        doEnqueue() blocks when full
+    }
+    SourceTask <|-- PostgresConnectorTask
+    PostgresConnectorTask --> ChangeEventSourceCoordinator
+    PostgresConnectorTask --> ChangeEventQueue : poll()
+    ChangeEventSourceCoordinator --> PostgresSnapshotChangeEventSource
+    ChangeEventSourceCoordinator --> PostgresStreamingChangeEventSource
+    PostgresStreamingChangeEventSource --> PostgresReplicationConnection
+    PostgresReplicationConnection --> PgOutputMessageDecoder
+    PostgresSnapshotChangeEventSource --> EventDispatcher
+    PostgresStreamingChangeEventSource --> EventDispatcher
+    EventDispatcher --> ChangeEventQueue : enqueue

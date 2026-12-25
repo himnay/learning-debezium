@@ -22,13 +22,7 @@ Kafka Connect runs a connector as a *task* and calls its `poll()` method again a
 - The **coordinator's thread** reads the database, first the snapshot and then the log, and puts events into a queue.
 - **Kafka Connect's thread** takes them out in `poll()`, up to `max.batch.size` (2048) at a time.
 
-```mermaid
-flowchart LR
-    PG[(PostgreSQL)] -->|"rows, then log"| CO["ChangeEventSourceCoordinator<br/>own thread"]
-    CO -->|"events"| Q[["ChangeEventQueue<br/>at most 8192"]]
-    Q -->|"poll()"| T["PostgresConnectorTask<br/>Kafka Connect's thread"]
-    T --> K[(Kafka)]
-```
+<img src="images/diagrams/connector-internals-01-two-threads-and-a-queue.jpg" width="342" alt="Two threads and a queue">
 
 The queue has a limit, `max.queue.size` (8192). If Kafka is slow, the queue fills up, and the reading thread has to wait. The backlog then stays in PostgreSQL's log on disk, instead of in Debezium's memory.
 
@@ -37,46 +31,14 @@ The queue has a limit, `max.queue.size` (8192). If Kafka is slow, the queue fill
 
 This is the first start, when neither a slot nor a stored position exists:
 
-```mermaid
-sequenceDiagram
-    participant T as PostgresConnectorTask
-    participant RC as PostgresReplicationConnection
-    participant PG as PostgreSQL
-    participant SN as SnapshotChangeEventSource
-    T->>T: look for a stored position: none
-    T->>PG: is wal_level = logical?
-    T->>RC: create the slot
-    RC->>PG: CREATE PUBLICATION ... FOR ALL TABLES
-    RC->>PG: CREATE_REPLICATION_SLOT "orders_slot"
-    PG-->>RC: position + name of an exported snapshot
-    T->>SN: start (in the coordinator's thread)
-    SN->>PG: SET TRANSACTION SNAPSHOT 'name'
-    SN->>PG: SELECT from each captured table
-    SN->>SN: one event per row (op = r)
-```
+<img src="images/diagrams/connector-internals-02-start-and-snapshot.jpg" width="1000" alt="Start and snapshot">
 
 The difficult part is the change from reading tables to reading the log. If the two didn't meet exactly, rows would be missing or counted twice. PostgreSQL solves it: together with the new slot it *exports a snapshot*, a view of the database at the very position where the slot begins. The snapshot reads the tables through that view. So every change is either already in the rows it reads, or comes later in the log, and never both.
 
 <a id="streaming-and-confirming"></a>
 ## <span style="color:hsl(300,70%,60%)">3. 🔁 <a name="h-03-streaming-and-confirming"><img src="images/icons/heading/connector-internals/03-streaming-and-confirming.svg" height="36" align="middle" alt="Streaming and confirming"></a></span>
 
-```mermaid
-sequenceDiagram
-    participant PG as PostgreSQL
-    participant ST as StreamingChangeEventSource
-    participant T as PostgresConnectorTask
-    participant KC as Kafka Connect
-    loop for each committed transaction
-        PG->>ST: begin, changed rows, commit
-        ST->>T: events, through the queue
-    end
-    KC->>T: poll()
-    T-->>KC: a batch of records
-    KC->>KC: write records to Kafka, then store the position
-    KC->>T: commit: the position is stored
-    T->>ST: commitOffset(position)
-    ST->>PG: flushed up to this LSN
-```
+<img src="images/diagrams/connector-internals-03-streaming-and-confirming.jpg" width="1000" alt="Streaming and confirming">
 
 The stored position contains two LSNs: `lsn_commit`, the last transaction that was read to its end, and `lsn_proc`, the last change that was processed. After a restart Debezium uses them to skip what it has already sent.
 
@@ -103,60 +65,7 @@ The relation message explains how Debezium notices a changed table: PostgreSQL s
 <a id="the-main-classes"></a>
 ## <span style="color:hsl(215,80%,58%)">5. 🧩 <a name="h-05-the-main-classes"><img src="images/icons/heading/connector-internals/05-the-main-classes.svg" height="36" align="middle" alt="The main classes"></a></span>
 
-```mermaid
-classDiagram
-    direction LR
-    class SourceTask {
-        <<Kafka Connect>>
-        start(config) / poll() List~SourceRecord~ / commit()
-    }
-    class PostgresConnectorTask {
-        -ChangeEventQueue queue
-        -ReplicationConnection replicationConnection
-        start(config) → coordinator
-        doPoll() → queue.poll()
-    }
-    class ChangeEventSourceCoordinator {
-        +start(taskContext, queue, metadataProvider)
-        #executeChangeEventSources(...)
-        +commitOffset(partition, offset)
-    }
-    class PostgresSnapshotChangeEventSource {
-        snapshot in REPEATABLE READ on the slot's exported snapshot
-    }
-    class PostgresStreamingChangeEventSource {
-        execute(context, partition, offset)
-        processMessages(...)
-        commitOffset(...) → flushLsn
-    }
-    class PostgresReplicationConnection {
-        createReplicationSlot() / initPublication()
-        startStreaming(lsn, walPosition) ReplicationStream
-    }
-    class PgOutputMessageDecoder {
-        B C R I U D T Y O M messages
-    }
-    class EventDispatcher {
-        dispatchDataChangeEvent(...)
-        filter · transaction monitor · heartbeat
-    }
-    class ChangeEventQueue {
-        maxQueueSize 8192
-        maxBatchSize 2048
-        pollInterval 500 ms
-        doEnqueue() blocks when full
-    }
-    SourceTask <|-- PostgresConnectorTask
-    PostgresConnectorTask --> ChangeEventSourceCoordinator
-    PostgresConnectorTask --> ChangeEventQueue : poll()
-    ChangeEventSourceCoordinator --> PostgresSnapshotChangeEventSource
-    ChangeEventSourceCoordinator --> PostgresStreamingChangeEventSource
-    PostgresStreamingChangeEventSource --> PostgresReplicationConnection
-    PostgresReplicationConnection --> PgOutputMessageDecoder
-    PostgresSnapshotChangeEventSource --> EventDispatcher
-    PostgresStreamingChangeEventSource --> EventDispatcher
-    EventDispatcher --> ChangeEventQueue : enqueue
-```
+<img src="images/diagrams/connector-internals-04-the-main-classes.jpg" width="1000" alt="The main classes">
 
 Where to find them:
 

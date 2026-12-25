@@ -1,0 +1,5 @@
+flowchart TD
+    PG[(PostgreSQL)] -->|"rows, then log"| CO["ChangeEventSourceCoordinator<br/>own thread"]
+    CO -->|"events"| Q[["ChangeEventQueue<br/>at most 8192"]]
+    Q -->|"poll()"| T["PostgresConnectorTask<br/>Kafka Connect's thread"]
+    T --> K[(Kafka)]
