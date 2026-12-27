@@ -11,11 +11,12 @@
     "database.dbname": "postgres",
 
     "topic.prefix": "orders-db",
-    "table.include.list": "public.orders",
+    "table.include.list": "cdc.orders",
 
     "plugin.name": "pgoutput",
     "slot.name": "orders_slot",
-    "publication.autocreate.mode": "all_tables",
+    "publication.name": "orders_publication",
+    "publication.autocreate.mode": "disabled",
     "snapshot.mode": "initial",
     "heartbeat.interval.ms": "10000",
 

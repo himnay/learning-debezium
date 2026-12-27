@@ -34,7 +34,7 @@ app:
   kafka:
     topics:
       # <topic.prefix>.<schema>.<table> from the Debezium connector config
-      orders: orders-db.public.orders
+      orders: orders-db.cdc.orders
 
 management:
   endpoints:
@@ -83,7 +83,7 @@ app:
   kafka:
     topics:
       # <topic.prefix>.<schema>.<table> from the Debezium connector config
-      orders: orders-db.public.orders
+      orders: orders-db.cdc.orders
 
 management:
   endpoints:

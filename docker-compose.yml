@@ -1,24 +1,4 @@
 services:
-
-  # ── PostgreSQL (wal_level=logical so Debezium can stream the WAL) ─────────
-  postgres:
-    image: postgres:19
-    container_name: debezium-postgres
-    command: postgres -c wal_level=logical
-    ports:
-      - "127.0.0.1:5432:5432"
-    environment:
-      POSTGRES_USER: admin
-      POSTGRES_PASSWORD: admin
-      POSTGRES_DB: postgres
-    volumes:
-      - postgres-data:/var/lib/postgresql   # PG18+: mount the parent dir (versioned subdir layout)
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U admin -d postgres"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-
   # ── Kafka (KRaft mode — no Zookeeper) ─────────────────────────────────────
   kafka:
     image: confluentinc/cp-kafka:8.3.2
@@ -59,12 +39,11 @@ services:
 
   # ── Debezium (Kafka Connect worker with the Postgres connector) ───────────
   connect:
+    networks: [default, shared-postgres]
     image: quay.io/debezium/connect:3.6
     container_name: debezium-connect
     depends_on:
       kafka:
-        condition: service_healthy
-      postgres:
         condition: service_healthy
     ports:
       - "127.0.0.1:8083:8083"
@@ -85,12 +64,32 @@ services:
       start_period: 30s
 
   # ── One-shot: register the orders connector once Connect is up ────────────
+  # ── One-shot: tells PostgreSQL which tables Debezium may read ──────────────
+  # Only this project's schema: other projects use the same database.
+  publication-init:
+    image: postgres:19
+    container_name: debezium-publication-init
+    networks: [shared-postgres]
+    environment:
+      PGPASSWORD: admin
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        psql -h postgres -U admin -d postgres -v ON_ERROR_STOP=1 <<'SQL'
+        CREATE SCHEMA IF NOT EXISTS cdc;
+        SELECT 'CREATE PUBLICATION orders_publication FOR TABLES IN SCHEMA cdc'
+          WHERE NOT EXISTS (SELECT 1 FROM pg_publication WHERE pubname = 'orders_publication') \gexec
+        SQL
+    restart: "no"
+
   connect-init:
     image: curlimages/curl:8.22.0
     container_name: debezium-connect-init
     depends_on:
       connect:
         condition: service_healthy
+      publication-init:
+        condition: service_completed_successfully
     volumes:
       - ./orders-connector.json:/orders-connector.json:ro
     entrypoint: >
@@ -134,5 +133,9 @@ services:
       - ./logs:/logs:ro                    # the applications write here, Splunk only reads
 
 volumes:
-  postgres-data:
   kafka-data:
+
+networks:
+  # created by docker-compose.postgres.yml, which has to run first
+  shared-postgres:
+    external: true

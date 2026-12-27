@@ -88,7 +88,7 @@ PostgreSQL writes every change to its **write-ahead log (WAL)** before it change
 
 Five terms are enough to follow the rest of this page:
 
-- **`wal_level=logical`** is a server setting. It makes PostgreSQL write enough into the log to rebuild the changed *rows*, and not only the changed disk pages. `docker-compose.yml` sets it.
+- **`wal_level=logical`** is a server setting. It makes PostgreSQL write enough into the log to rebuild the changed *rows*, and not only the changed disk pages. `docker-compose.postgres.yml` sets it.
 - **`pgoutput`** is the decoder that turns the log back into row changes. It is part of PostgreSQL.
 - A **publication** says which tables are included.
 - An **LSN** (log sequence number) is a position in the log.
@@ -117,15 +117,15 @@ The last three steps are the important ones. The position is stored twice: in Ka
 
 </details>
 
-`docker-compose.yml` starts everything else. All ports are open on `127.0.0.1` only.
+`docker-compose.postgres.yml` starts PostgreSQL 19 on port 5432, and `docker-compose.yml` the rest. All ports are open on `127.0.0.1` only.
 
-<img src="images/tables/README/service-port-what-it-is.webp" width="700" alt="Table: Service, Port, What it is (postgres, kafka, connect, connect-init, kafdrop)">
+<img src="images/tables/README/service-port-what-it-is.webp" width="700" alt="Table: Service, Port, What it is (publication-init, kafka, connect, connect-init, kafdrop)">
 
 <details><summary>Table as text (to search, copy and use the links)</summary>
 
 | Service        | Port | What it is                                                                       |
 |----------------|------|----------------------------------------------------------------------------------|
-| `postgres`     | 5432 | PostgreSQL 19 with `wal_level=logical`                                           |
+| `publication-init` |  | Creates the schema `cdc` and the publication for its tables once, and stops         |
 | `kafka`        | 9092 | A single Kafka 4.2 broker (`cp-kafka:8.3.2`)                                     |
 | `connect`      | 8083 | Kafka Connect with Debezium (`debezium/connect:3.6`, which is 3.6.3.Final)       |
 | `connect-init` |      | Sends `orders-connector.json` to Kafka Connect once, and stops                   |
@@ -133,7 +133,7 @@ The last three steps are the important ones. The position is stored twice: in Ka
 
 </details>
 
-The connector is ready before `order-service` has ever run, so at that moment the `orders` table doesn't exist. That's no problem: the publication covers *all* tables, including future ones. When `order-service` starts, Flyway creates the table, and its first row is captured like any other.
+The connector is ready before `order-service` has ever run, so at that moment the `orders` table doesn't exist. That's no problem: the publication covers every table of the schema `cdc`, including future ones. When `order-service` starts, Flyway creates the table, and its first row is captured like any other.
 
 <a id="running-it"></a>
 ## <span style="color:hsl(235,80%,58%)">5. 🚀 <a name="h-05-running-it"><img src="images/icons/heading/README/05-running-it.svg" height="36" align="middle" alt="Running it"></a></span>
@@ -142,12 +142,15 @@ You need Java 27, Maven and Docker.
 
 ```bash
 # 1. PostgreSQL, Kafka and Debezium. The connector registers itself.
+docker compose -f docker-compose.postgres.yml up -d --wait
 docker compose up -d
 
 # 2. The two services, each in its own terminal
 mvn spring-boot:run -pl order-service
 mvn spring-boot:run -pl order-processor
 ```
+
+The database is a PostgreSQL container that all my projects share (`docker-compose.postgres.yml`, the same file in every repo). If it runs already, the command changes nothing. The tables of this project are in the schema `cdc`.
 
 Then change some data and watch the log of `order-processor`:
 
@@ -168,7 +171,7 @@ curl -s -X DELETE localhost:8080/api/v1/orders/1
 Useful pages while it runs:
 
 - API description: <http://localhost:8080/swagger-ui.html>
-- The raw events: <http://localhost:9000>, topic `orders-db.public.orders`
+- The raw events: <http://localhost:9000>, topic `orders-db.cdc.orders`
 - State of the connector: <http://localhost:8083/connectors/orders-connector/status>
 
 For Insomnia, `learning-debezium-cdc.insomnia.json` has all requests, including those for the connector. `insomnia-collection.json` has only the ones for orders.
@@ -314,7 +317,7 @@ This is also the biggest danger. While nobody moves the bookmark, PostgreSQL can
 
 The third one is surprising. Debezium confirms a position only together with an event it has sent. If nobody changes `orders` while other tables are busy, there is no event, no confirmation, and the bookmark stays where it is. With `heartbeat.interval.ms`, set to 10 seconds in `orders-connector.json`, Debezium regularly sends a small message to a topic of its own and confirms its position with it.
 
-A heartbeat can only confirm what Debezium has seen, and it sees nothing of other databases on the same server, or of tables outside the publication. Here the publication covers all tables, so the setting is enough for a busy table next to `orders`. In the other cases also set `heartbeat.action.query`, a small SQL statement such as an update of a one-row table. Debezium runs it with every heartbeat and so creates a change for itself. That table must be in the publication, and Debezium's database user must be allowed to write to it.
+A heartbeat can only confirm what Debezium has seen, and it sees nothing of other databases on the same server, or of tables outside the publication. Here the publication covers all tables of the schema `cdc`, so the setting is enough for a busy table next to `orders`. In the other cases also set `heartbeat.action.query`, a small SQL statement such as an update of a one-row table. Debezium runs it with every heartbeat and so creates a change for itself. That table must be in the publication, and Debezium's database user must be allowed to write to it.
 
 This query shows how much log each slot holds back:
 
@@ -404,7 +407,7 @@ Registering works only while the connector doesn't exist. If you change `orders-
 
 ```sql
 SELECT pg_drop_replication_slot('orders_slot');   -- fails while a connector still uses it
-DROP PUBLICATION dbz_publication;                 -- Debezium's default name
+DROP PUBLICATION orders_publication;
 ```
 
 ---
@@ -414,17 +417,18 @@ DROP PUBLICATION dbz_publication;                 -- Debezium's default name
 
 The connector, in `orders-connector.json`:
 
-<img src="images/tables/README/the-connector-in-orders-connector-json.webp" width="700" alt="Table: The connector, in orders-connector.json (topic.prefix=orders-db, table.include.list=public.orders, slot.name=orders_slot, publication.autocreate.mode=all_tables, heartbeat.interval.ms=10000, …)">
+<img src="images/tables/README/the-connector-in-orders-connector-json.webp" width="860" alt="Table: The connector, in orders-connector.json (topic.prefix=orders-db, table.include.list=cdc.orders, slot.name=orders_slot, publication.name=orders_publication, heartbeat.interval.ms=10000, …)">
 
 <details><summary>Table as text (to search, copy and use the links)</summary>
 
 <!-- title: The connector, in orders-connector.json -->
 | Setting                                      | Why                                                                                                                       |
 |----------------------------------------------|---------------------------------------------------------------------------------------------------------------------------|
-| `topic.prefix=orders-db`                     | Topics are called `<prefix>.<schema>.<table>`, here `orders-db.public.orders`                                             |
-| `table.include.list=public.orders`           | Only this table goes to Kafka                                                                                             |
+| `topic.prefix=orders-db`                     | Topics are called `<prefix>.<schema>.<table>`, here `orders-db.cdc.orders`                                             |
+| `table.include.list=cdc.orders`           | Only this table goes to Kafka                                                                                             |
 | `slot.name=orders_slot`                      | Every connector needs its own slot                                                                                        |
-| `publication.autocreate.mode=all_tables`     | The table doesn't exist when the connector starts, so a publication for that table alone couldn't be created. Where it does exist, use `filtered`, and then a heartbeat needs its own table ([section 8](#what-happens-when-debezium-stops)) |
+| `publication.name=orders_publication`        | `publication-init` creates it before the connector starts, for every table of the schema `cdc`. The table `orders` doesn't exist at that moment, but joins as soon as Flyway creates it |
+| `publication.autocreate.mode=disabled`       | Debezium must not create a publication for all tables: the database also holds the tables of my other projects |
 | `heartbeat.interval.ms=10000`                | Confirms the position while `orders` is quiet but other tables are busy ([section 8](#what-happens-when-debezium-stops))                          |
 | `decimal.handling.mode=string`               | `"1299.99"` instead of encoded bytes, without losing precision                                                            |
 | `*.converter.schemas.enable=false`           | Otherwise every message repeats the description of all its fields                                                         |

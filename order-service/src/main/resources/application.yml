@@ -31,6 +31,10 @@ spring:
     url: jdbc:postgresql://${POSTGRES_HOST:localhost}:${POSTGRES_PORT:5432}/${POSTGRES_DB:postgres}
     username: ${POSTGRES_USER:admin}
     password: ${POSTGRES_PASSWORD:admin}
+    hikari:
+      schema: cdc   # own schema: other projects use the same database
+  flyway:
+    default-schema: cdc   # Flyway creates it at the first start
 
 management:
   endpoints:

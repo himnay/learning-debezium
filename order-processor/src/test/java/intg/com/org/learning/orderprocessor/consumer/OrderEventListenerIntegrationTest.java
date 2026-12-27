@@ -25,7 +25,7 @@ import static org.awaitility.Awaitility.await;
 @SpringBootTest
 @ActiveProfiles("local")
 @ExtendWith(OutputCaptureExtension.class)
-@EmbeddedKafka(topics = "orders-db.public.orders", partitions = 1)
+@EmbeddedKafka(topics = "orders-db.cdc.orders", partitions = 1)
 @TestPropertySource(properties =
         "spring.kafka.consumer.bootstrap-servers=${spring.embedded.kafka.brokers}")
 class OrderEventListenerIntegrationTest {

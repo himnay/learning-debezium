@@ -33,7 +33,7 @@ class OrderChangeEventDeserializationTest {
                     "name": "orders-db",
                     "ts_ms": 1783937730123,
                     "db": "orders_db",
-                    "schema": "public",
+                    "schema": "cdc",
                     "table": "orders",
                     "lsn": 24023928
                   },
@@ -71,7 +71,7 @@ class OrderChangeEventDeserializationTest {
                   "after": null,
                   "source": {
                     "db": "orders_db",
-                    "schema": "public",
+                    "schema": "cdc",
                     "table": "orders",
                     "ts_ms": 1783941600000
                   },
