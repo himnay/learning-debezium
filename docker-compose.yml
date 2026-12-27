@@ -39,7 +39,6 @@ services:
 
   # ── Debezium (Kafka Connect worker with the Postgres connector) ───────────
   connect:
-    networks: [default, shared-postgres]
     image: quay.io/debezium/connect:3.6
     container_name: debezium-connect
     depends_on:
@@ -63,25 +62,24 @@ services:
       retries: 10
       start_period: 30s
 
-  # ── One-shot: register the orders connector once Connect is up ────────────
   # ── One-shot: tells PostgreSQL which tables Debezium may read ──────────────
   # Only this project's schema: other projects use the same database.
   publication-init:
     image: postgres:19
     container_name: debezium-publication-init
-    networks: [shared-postgres]
     environment:
       PGPASSWORD: admin
     entrypoint: ["/bin/sh", "-c"]
     command:
       - |
-        psql -h postgres -U admin -d postgres -v ON_ERROR_STOP=1 <<'SQL'
+        psql -h host.docker.internal -U admin -d postgres -v ON_ERROR_STOP=1 <<'SQL'
         CREATE SCHEMA IF NOT EXISTS cdc;
         SELECT 'CREATE PUBLICATION orders_publication FOR TABLES IN SCHEMA cdc'
           WHERE NOT EXISTS (SELECT 1 FROM pg_publication WHERE pubname = 'orders_publication') \gexec
         SQL
     restart: "no"
 
+  # ── One-shot: register the orders connector once Connect is up ────────────
   connect-init:
     image: curlimages/curl:8.22.0
     container_name: debezium-connect-init
@@ -92,11 +90,11 @@ services:
         condition: service_completed_successfully
     volumes:
       - ./orders-connector.json:/orders-connector.json:ro
+    # PUT .../config creates the connector or updates it, so a change of the file arrives at the next start
     entrypoint: >
-      sh -c "curl -fsS -X POST -H 'Content-Type: application/json'
-      --data @/orders-connector.json http://connect:8083/connectors
-      && echo 'orders-connector registered'
-      || echo 'orders-connector not registered (already exists? see error above)'"
+      sh -c "curl -fsS -X PUT -H 'Content-Type: application/json'
+      --data @/orders-connector.json http://connect:8083/connectors/orders-connector/config
+      && echo && echo 'orders-connector registered'"
     restart: "no"
 
   # ── Kafdrop — Kafka Web UI ─────────────────────────────────────────────────
@@ -134,8 +132,3 @@ services:
 
 volumes:
   kafka-data:
-
-networks:
-  # created by docker-compose.postgres.yml, which has to run first
-  shared-postgres:
-    external: true

@@ -1,31 +1,28 @@
 {
-  "name": "orders-connector",
-  "config": {
-    "connector.class": "io.debezium.connector.postgresql.PostgresConnector",
-    "tasks.max": "1",
+  "connector.class": "io.debezium.connector.postgresql.PostgresConnector",
+  "tasks.max": "1",
 
-    "database.hostname": "postgres",
-    "database.port": "5432",
-    "database.user": "admin",
-    "database.password": "admin",
-    "database.dbname": "postgres",
+  "database.hostname": "host.docker.internal",
+  "database.port": "5432",
+  "database.user": "admin",
+  "database.password": "admin",
+  "database.dbname": "postgres",
 
-    "topic.prefix": "orders-db",
-    "table.include.list": "cdc.orders",
+  "topic.prefix": "orders-db",
+  "table.include.list": "cdc.orders",
 
-    "plugin.name": "pgoutput",
-    "slot.name": "orders_slot",
-    "publication.name": "orders_publication",
-    "publication.autocreate.mode": "disabled",
-    "snapshot.mode": "initial",
-    "heartbeat.interval.ms": "10000",
+  "plugin.name": "pgoutput",
+  "slot.name": "orders_slot",
+  "publication.name": "orders_publication",
+  "publication.autocreate.mode": "disabled",
+  "snapshot.mode": "initial",
+  "heartbeat.interval.ms": "10000",
 
-    "decimal.handling.mode": "string",
-    "tombstones.on.delete": "true",
+  "decimal.handling.mode": "string",
+  "tombstones.on.delete": "true",
 
-    "key.converter": "org.apache.kafka.connect.json.JsonConverter",
-    "key.converter.schemas.enable": "false",
-    "value.converter": "org.apache.kafka.connect.json.JsonConverter",
-    "value.converter.schemas.enable": "false"
-  }
+  "key.converter": "org.apache.kafka.connect.json.JsonConverter",
+  "key.converter.schemas.enable": "false",
+  "value.converter": "org.apache.kafka.connect.json.JsonConverter",
+  "value.converter.schemas.enable": "false"
 }

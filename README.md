@@ -88,7 +88,7 @@ PostgreSQL writes every change to its **write-ahead log (WAL)** before it change
 
 Five terms are enough to follow the rest of this page:
 
-- **`wal_level=logical`** is a server setting. It makes PostgreSQL write enough into the log to rebuild the changed *rows*, and not only the changed disk pages. `docker-compose.postgres.yml` sets it.
+- **`wal_level=logical`** is a server setting. It makes PostgreSQL write enough into the log to rebuild the changed *rows*, and not only the changed disk pages. It is set in `postgresql.conf`.
 - **`pgoutput`** is the decoder that turns the log back into row changes. It is part of PostgreSQL.
 - A **publication** says which tables are included.
 - An **LSN** (log sequence number) is a position in the log.
@@ -117,7 +117,7 @@ The last three steps are the important ones. The position is stored twice: in Ka
 
 </details>
 
-`docker-compose.postgres.yml` starts PostgreSQL 19 on port 5432, and `docker-compose.yml` the rest. All ports are open on `127.0.0.1` only.
+PostgreSQL 19 is installed on the machine itself, on port 5432, and `docker-compose.yml` starts the rest. All ports are open on `127.0.0.1` only. The containers reach PostgreSQL as `host.docker.internal`, a name that Docker Desktop provides.
 
 <img src="images/tables/README/service-port-what-it-is.webp" width="700" alt="Table: Service, Port, What it is (publication-init, kafka, connect, connect-init, kafdrop)">
 
@@ -141,8 +141,7 @@ The connector is ready before `order-service` has ever run, so at that moment th
 You need Java 27, Maven and Docker.
 
 ```bash
-# 1. PostgreSQL, Kafka and Debezium. The connector registers itself.
-docker compose -f docker-compose.postgres.yml up -d --wait
+# 1. Kafka and Debezium; PostgreSQL has to run already. The connector registers itself.
 docker compose up -d
 
 # 2. The two services, each in its own terminal
@@ -150,7 +149,7 @@ mvn spring-boot:run -pl order-service
 mvn spring-boot:run -pl order-processor
 ```
 
-The database is a PostgreSQL container that all my projects share (`docker-compose.postgres.yml`, the same file in every repo). If it runs already, the command changes nothing. The tables of this project are in the schema `cdc`.
+The database is the PostgreSQL 19 installed on the machine itself: `localhost:5432`, database `postgres`, user and password `admin`. All my projects share it, and the tables of this one are in the schema `cdc`. On a new machine, [install PostgreSQL](https://www.postgresql.org/download/), set `wal_level = logical` in its `postgresql.conf` and create the user with `sudo -u postgres psql -c "create role admin superuser login password 'admin'"`.
 
 Then change some data and watch the log of `order-processor`:
 
@@ -401,7 +400,7 @@ curl -s -X DELETE localhost:8083/connectors/orders-connector        # delete it
 ./register-connector.sh                                             # register it again
 ```
 
-Registering works only while the connector doesn't exist. If you change `orders-connector.json`, delete the connector first. It continues from its stored position.
+If you change `orders-connector.json`, run `docker compose up -d connect-init` again. It updates the connector, which continues from its stored position.
 
 **Deleting the connector doesn't delete what it created in PostgreSQL.** The slot keeps holding back the log, and the publication stays too. When you don't need them any more, remove both:
 
