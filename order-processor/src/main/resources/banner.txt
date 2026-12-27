@@ -1,10 +1,14 @@
 
-   ___          _              ____
-  / _ \ _ __ __| | ___ _ __   |  _ \ _ __ ___   ___ ___  ___ ___  ___  _ __
- | | | | '__/ _` |/ _ \ '__|  | |_) | '__/ _ \ / __/ _ \/ __/ __|/ _ \| '__|
- | |_| | | | (_| |  __/ |     |  __/| | | (_) | (_|  __/\__ \__ \ (_) | |
-  \___/|_|  \__,_|\___|_|     |_|   |_|  \___/ \___\___||___/___/\___/|_|
+${AnsiColor.51}   ___          _              ____
+${AnsiColor.45}  / _ \ _ __ __| | ___ _ __   |  _ \ _ __ ___   ___ ___  ___ ___  ___  _ __
+${AnsiColor.39} | | | | '__/ _` |/ _ \ '__|  | |_) | '__/ _ \ / __/ _ \/ __/ __|/ _ \| '__|
+${AnsiColor.63} | |_| | | | (_| |  __/ |     |  __/| | | (_) | (_|  __/\__ \__ \ (_) | |
+${AnsiColor.99}  \___/|_|  \__,_|\___|_|     |_|   |_|  \___/ \___\___||___/___/\___/|_|
+${AnsiColor.DEFAULT}
+${AnsiColor.GREEN} :: order-processor ::${AnsiColor.DEFAULT}    (v0.0.1-SNAPSHOT)
+${AnsiColor.GREEN} :: Spring Boot ::${AnsiColor.DEFAULT}        (${spring-boot.version})
+${AnsiColor.GREEN} :: Java ::${AnsiColor.DEFAULT}               (${java.version})
+${AnsiColor.GREEN} :: Port ::${AnsiColor.DEFAULT}               ${server.port:8080}
+${AnsiColor.GREEN} :: Profile ::${AnsiColor.DEFAULT}            ${spring.profiles.active:local}
 
- :: order-processor ::       consumes Debezium change events from Kafka
- :: Spring Boot ${spring-boot.version} ::                    profile: ${spring.profiles.active:local}
-
+ consumes Debezium change events from Kafka

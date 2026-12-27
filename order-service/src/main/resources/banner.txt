@@ -1,10 +1,15 @@
 
-   ___          _              ____                  _
-  / _ \ _ __ __| | ___ _ __   / ___|  ___ _ ____   _(_) ___ ___
- | | | | '__/ _` |/ _ \ '__|  \___ \ / _ \ '__\ \ / / |/ __/ _ \
- | |_| | | | (_| |  __/ |      ___) |  __/ |   \ V /| | (_|  __/
-  \___/|_|  \__,_|\___|_|     |____/ \___|_|    \_/ |_|\___\___|
+${AnsiColor.226}   ___          _              ____                  _
+${AnsiColor.220}  / _ \ _ __ __| | ___ _ __   / ___|  ___ _ ____   _(_) ___ ___
+${AnsiColor.214} | | | | '__/ _` |/ _ \ '__|  \___ \ / _ \ '__\ \ / / |/ __/ _ \
+${AnsiColor.208} | |_| | | | (_| |  __/ |      ___) |  __/ |   \ V /| | (_|  __/
+${AnsiColor.203}  \___/|_|  \__,_|\___|_|     |____/ \___|_|    \_/ |_|\___\___|
+${AnsiColor.DEFAULT}
+${AnsiColor.GREEN} :: order-service ::${AnsiColor.DEFAULT}      (v0.0.1-SNAPSHOT)
+${AnsiColor.GREEN} :: Spring Boot ::${AnsiColor.DEFAULT}        (${spring-boot.version})
+${AnsiColor.GREEN} :: Java ::${AnsiColor.DEFAULT}               (${java.version})
+${AnsiColor.GREEN} :: Port ::${AnsiColor.DEFAULT}               ${server.port:8080}
+${AnsiColor.GREEN} :: Database ::${AnsiColor.DEFAULT}           ${spring.datasource.url}
+${AnsiColor.GREEN} :: Profile ::${AnsiColor.DEFAULT}            ${spring.profiles.active:local}
 
- :: order-service ::            CDC source — writes orders to PostgreSQL
- :: Spring Boot ${spring-boot.version} ::                     profile: ${spring.profiles.active:local}
-
+ CDC source — writes orders to PostgreSQL
