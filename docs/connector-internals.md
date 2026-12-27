@@ -49,6 +49,11 @@ Look at the order at the end: first Kafka has the records, then the position is 
 
 `PgOutputMessageDecoder` reads the messages of the `pgoutput` decoder. Each starts with one letter:
 
+<img src="images/tables/connector-internals/from-log-message-to-event.webp" width="700" alt="Table: From log message to event (Begin, Relation, Insert / Update / Delete, Truncate, Commit, Type / Origin / Message)">
+
+<details><summary>Table as text (to search, copy and use the links)</summary>
+
+<!-- title: From log message to event -->
 | `pgoutput` message | Byte | What Debezium does |
 |---|---|---|
 | Begin | `B` | starts a transaction context (`txId`, commit time) |
@@ -57,6 +62,8 @@ Look at the order at the end: first Kafka has the records, then the position is 
 | Truncate | `T` | `op` = `t`, but skipped by default (`skipped.operations` is `t`) |
 | Commit | `C` | closes the transaction; its LSN is the offset that gets flushed |
 | Type / Origin / Message | `Y` / `O` / `M` | type metadata, replication origin, `pg_logical_emit_message` payloads |
+
+</details>
 
 The relation message explains how Debezium notices a changed table: PostgreSQL sends it again before the first change with the new columns.
 
@@ -69,6 +76,11 @@ The relation message explains how Debezium notices a changed table: PostgreSQL s
 
 Where to find them:
 
+<img src="images/tables/connector-internals/where-to-find-them.webp" width="860" alt="Table: Where to find them (connector.postgresql, connector.postgresql (sources), connector.postgresql.connection, connector.postgresql.connection.pgoutput, pipeline (common), connector.base (common), data / heartbeat …)">
+
+<details><summary>Table as text (to search, copy and use the links)</summary>
+
+<!-- title: Where to find them -->
 | Module / package | Key types | Job |
 |---|---|---|
 | `connector.postgresql` | `PostgresConnector` (Kafka Connect `SourceConnector`), `PostgresConnectorTask` (`BaseSourceTask`), `PostgresConnectorConfig`, `PostgresSchema`, `PostgresOffsetContext`, `SourceInfo` | the connector Kafka Connect instantiates; config, table schemas, offsets |
@@ -79,11 +91,18 @@ Where to find them:
 | `connector.base` (common) | `ChangeEventQueue` | bounded hand-off between the capture thread and Kafka Connect's `poll()` |
 | `data` / `heartbeat` (common) | `Envelope` (`before`, `after`, `source`, `op`, `ts_ms`, `transaction`), `Heartbeat` | the event format and keep-alive records |
 
+</details>
+
 <a id="design-patterns"></a>
 ## <span style="color:hsl(45,80%,50%)">6. 🏛️ <a name="h-06-design-patterns-to-learn-from"><img src="images/icons/heading/connector-internals/06-design-patterns-to-learn-from.svg" height="36" align="middle" alt="Design patterns to learn from"></a></span>
 
 Debezium has to do the same job for many databases that all work differently. Most of its design follows from that: the common part exists once, and each database fills in its own steps.
 
+<img src="images/tables/connector-internals/design-patterns-to-learn-from.webp" width="757" alt="Table: Design patterns to learn from (Template Method, Abstract Factory, Strategy, Producer–consumer with a bounded buffer, Mediator / dispatcher, Envelope (event-carried state transfer), Checkpointing / offsets, …)">
+
+<details><summary>Table as text (to search, copy and use the links)</summary>
+
+<!-- title: Design patterns to learn from -->
 | Pattern / principle | Where | What it buys |
 |---|---|---|
 | **Template Method** | `ChangeEventSourceCoordinator.executeChangeEventSources` (snapshot then stream), `AbstractSnapshotChangeEventSource`, `AbstractChangeRecordEmitter` | every connector (Postgres, MySQL, Oracle, …) reuses one lifecycle and fills in DB-specific steps |
@@ -96,3 +115,5 @@ Debezium has to do the same job for many databases that all work differently. Mo
 | **Observer** | `DataChangeEventListener`, snapshot/streaming metrics MXBeans, notifications | JMX metrics and progress without coupling |
 | **Heartbeat** | `heartbeat.interval.ms` (`Heartbeat`) | keeps the slot moving when the captured tables are quiet but others aren't |
 | **Signals (command channel)** | `SignalProcessor` (`signal.data.collection`, Kafka, JMX) | ad-hoc and incremental snapshots on a running connector |
+
+</details>

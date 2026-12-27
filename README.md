@@ -57,6 +57,11 @@ CDC removes one of the two writes. The service writes *only* to its database. Th
 
 Change Data Capture means noticing every insert, update and delete in a database and passing it on as an event. There are three ways to do it:
 
+<img src="images/tables/README/what-is-change-data-capture.webp" width="700" alt="Table: What is Change Data Capture? (How it works, Sees every change, Sees deletes, Delay, Extra work for the database, Effort for you)">
+
+<details><summary>Table as text (to search, copy and use the links)</summary>
+
+<!-- title: What is Change Data Capture? -->
 |                            | Read the database's log (Debezium)            | Ask the table regularly (polling)        | Triggers                                |
 |----------------------------|-----------------------------------------------|------------------------------------------|-----------------------------------------|
 | How it works               | Follow the log that the database writes anyway | Query for rows with a newer `updated_at` | A trigger copies each change to a table |
@@ -65,6 +70,8 @@ Change Data Capture means noticing every insert, update and delete in a database
 | Delay                      | Usually under a second                        | The polling interval                     | None                                    |
 | Extra work for the database | Little                                       | A query each time                        | More work for every write               |
 | Effort for you             | Most: Kafka Connect, log access, monitoring   | Least                                    | An extra table to maintain              |
+
+</details>
 
 Polling is fine if some delay is acceptable, rows are never deleted, and it doesn't matter if you miss a state in between. Otherwise, reading the log is the better choice.
 
@@ -98,12 +105,23 @@ The last three steps are the important ones. The position is stored twice: in Ka
 <a id="what-is-in-this-project"></a>
 ## <span style="color:hsl(130,80%,58%)">4. 🏗️ <a name="h-04-what-is-in-this-project"><img src="images/icons/heading/README/04-what-is-in-this-project.svg" height="36" align="middle" alt="What is in this project?"></a></span>
 
+<img src="images/tables/README/what-is-in-this-project.webp" width="700" alt="Table: What is in this project? (order-service, order-processor)">
+
+<details><summary>Table as text (to search, copy and use the links)</summary>
+
+<!-- title: What is in this project? -->
 | Module            | Port | What it does                                                              |
 |-------------------|------|---------------------------------------------------------------------------|
 | `order-service`   | 8080 | REST API that creates, changes and deletes orders in PostgreSQL           |
 | `order-processor` | 8081 | Kafka consumer that reads the change events and logs what happened        |
 
+</details>
+
 `docker-compose.yml` starts everything else. All ports are open on `127.0.0.1` only.
+
+<img src="images/tables/README/service-port-what-it-is.webp" width="700" alt="Table: Service, Port, What it is (postgres, kafka, connect, connect-init, kafdrop)">
+
+<details><summary>Table as text (to search, copy and use the links)</summary>
 
 | Service        | Port | What it is                                                                       |
 |----------------|------|----------------------------------------------------------------------------------|
@@ -112,6 +130,8 @@ The last three steps are the important ones. The position is stored twice: in Ka
 | `connect`      | 8083 | Kafka Connect with Debezium (`debezium/connect:3.6`, which is 3.6.3.Final)       |
 | `connect-init` |      | Sends `orders-connector.json` to Kafka Connect once, and stops                   |
 | `kafdrop`      | 9000 | Web page for looking into Kafka topics                                           |
+
+</details>
 
 The connector is ready before `order-service` has ever run, so at that moment the `orders` table doesn't exist. That's no problem: the publication covers *all* tables, including future ones. When `order-service` starts, Flyway creates the table, and its first row is captured like any other.
 
@@ -187,7 +207,7 @@ An event holds the row before and after the change, and says where the change ca
     "created_at": "2026-07-11T10:15:30.123456Z",
     "updated_at": "2026-07-11T10:15:30.123456Z"
   },
-  "source": { "db": "orders_db", "schema": "public", "table": "orders", "lsn": 24023928 },
+  "source": { "db": "postgres", "schema": "public", "table": "orders", "lsn": 24023928 },
   "op": "c",
   "ts_ms": 1783937730456
 }
@@ -195,12 +215,19 @@ An event holds the row before and after the change, and says where the change ca
 
 `op` says what happened:
 
+<img src="images/tables/README/op-says-what-happened.webp" width="700" alt="Table: What the field op says (c, u, d, r)">
+
+<details><summary>Table as text (to search, copy and use the links)</summary>
+
+<!-- title: What the field op says -->
 | `op` | Meaning                 | `before`    | `after`     |
 |------|-------------------------|-------------|-------------|
 | `c`  | Insert (create)         | null        | the new row |
 | `u`  | Update                  | the old row | the new row |
 | `d`  | Delete                  | the old row | null        |
 | `r`  | Read by a snapshot      | null        | the row     |
+
+</details>
 
 Debezium leaves out `TRUNCATE` by default. If somebody empties the table that way, consumers don't notice.
 
@@ -210,10 +237,17 @@ Debezium leaves out `TRUNCATE` by default. If somebody empties the table that wa
 
 It isn't by default. What PostgreSQL writes to the log about the old row depends on the table's **replica identity**:
 
+<img src="images/tables/README/why-is-the-old-row-complete.webp" width="700" alt="Table: Why is the old row complete? (DEFAULT, FULL (this project))">
+
+<details><summary>Table as text (to search, copy and use the links)</summary>
+
+<!-- title: Why is the old row complete? -->
 | Replica identity      | `before` of an update        | `before` of a delete                |
 |-----------------------|------------------------------|-------------------------------------|
 | `DEFAULT`             | null, unless the key changed | only the key is real                |
 | `FULL` (this project) | the complete old row         | the complete old row                |
+
+</details>
 
 "Only the key is real" is a trap. For the other columns PostgreSQL sends nothing, so Debezium writes null. But where a column is `NOT NULL`, it writes a placeholder: `""`, `0` or `1970-01-01T00:00:00Z`. A deleted order then looks as if its quantity had been 0.
 
@@ -265,11 +299,18 @@ No change is lost. The slot stays in PostgreSQL, PostgreSQL keeps the log from t
 
 This is also the biggest danger. While nobody moves the bookmark, PostgreSQL can't delete any log, and **the disk of your database fills up**. A forgotten slot can bring down the application that has nothing to do with CDC. Three situations lead there:
 
+<img src="images/tables/README/what-happens-when-debezium-stops.webp" width="700" alt="Table: What happens when Debezium stops? (The connector is stopped or keeps failing, The connector was deleted, but its slot wasn't, The connector is fine, but its tables are quiet)">
+
+<details><summary>Table as text (to search, copy and use the links)</summary>
+
+<!-- title: What happens when Debezium stops? -->
 | Situation                                      | What to do                                                                     |
 |------------------------------------------------|--------------------------------------------------------------------------------|
 | The connector is stopped or keeps failing      | Watch its state and the size of the kept log, and raise an alert early         |
 | The connector was deleted, but its slot wasn't | Delete the slot as well ([section 12](#operating-the-connector))               |
 | The connector is fine, but its tables are quiet | Switch on heartbeats                                                          |
+
+</details>
 
 The third one is surprising. Debezium confirms a position only together with an event it has sent. If nobody changes `orders` while other tables are busy, there is no event, no confirmation, and the bookmark stays where it is. With `heartbeat.interval.ms`, set to 10 seconds in `orders-connector.json`, Debezium regularly sends a small message to a topic of its own and confirms its position with it.
 
@@ -292,6 +333,11 @@ As an emergency brake, PostgreSQL's `max_slot_wal_keep_size` limits the kept log
 
 Through the snapshot from [section 3](#how-does-debezium-read-postgresql). `snapshot.mode` decides when there is one:
 
+<img src="images/tables/README/through-the-snapshot-from-section-3-snapshot-mode.webp" width="700" alt="Table: When does snapshot.mode take a snapshot? (initial (default, and used here), no_data, when_needed, initial_only, always)">
+
+<details><summary>Table as text (to search, copy and use the links)</summary>
+
+<!-- title: When does snapshot.mode take a snapshot? -->
 | `snapshot.mode`                     | What it does                                                         | Use it when                                                   |
 |-------------------------------------|----------------------------------------------------------------------|---------------------------------------------------------------|
 | `initial` (default, and used here)  | Snapshot at the first start, then follow the log                     | Normally                                                      |
@@ -299,6 +345,8 @@ Through the snapshot from [section 3](#how-does-debezium-read-postgresql). `snap
 | `when_needed`                       | Snapshot if there is no stored position, or the log no longer reaches back to it | It should repair itself after a long stop         |
 | `initial_only`                      | Snapshot, then stop                                                  | You copy the data once                                        |
 | `always`                            | Snapshot at every start                                              | The tables are small and consumers want everything each time  |
+
+</details>
 
 In this project the first snapshot finds nothing, because the table doesn't exist yet. To see `op = r`, register a second connector with a different `name`, `slot.name` and `topic.prefix` after you have created some orders.
 
@@ -309,12 +357,19 @@ A snapshot of a very large table takes hours, and until it is finished no new ch
 
 There is no event for `ALTER TABLE`. PostgreSQL describes the table's new columns to Debezium before the next changed row, and from then on the events simply have the new shape. Nothing has to be restarted. The question is what the consumers make of it:
 
+<img src="images/tables/README/what-happens-when-the-table-changes.webp" width="700" alt="Table: What happens when the table changes? (A new column, A removed column, A renamed column, Another type)">
+
+<details><summary>Table as text (to search, copy and use the links)</summary>
+
+<!-- title: What happens when the table changes? -->
 | Change                  | What `order-processor` does                                                                   |
 |-------------------------|-----------------------------------------------------------------------------------------------|
 | A new column            | Nothing. `OrderSnapshot` ignores fields it doesn't know                                       |
 | A removed column        | The field becomes null, without any error                                                     |
 | A renamed column        | The same: the old name is null, and the new one is ignored                                    |
 | Another type            | If it can't be converted, the event fails and is skipped after three attempts                 |
+
+</details>
 
 The two silent cases are the dangerous ones. That is the weakness of plain JSON: no one checks whether old consumers still understand the new events. Avro with a **schema registry** does check, and refuses an incompatible change before it reaches anyone.
 
@@ -359,6 +414,11 @@ DROP PUBLICATION dbz_publication;                 -- Debezium's default name
 
 The connector, in `orders-connector.json`:
 
+<img src="images/tables/README/the-connector-in-orders-connector-json.webp" width="700" alt="Table: The connector, in orders-connector.json (topic.prefix=orders-db, table.include.list=public.orders, slot.name=orders_slot, publication.autocreate.mode=all_tables, heartbeat.interval.ms=10000, …)">
+
+<details><summary>Table as text (to search, copy and use the links)</summary>
+
+<!-- title: The connector, in orders-connector.json -->
 | Setting                                      | Why                                                                                                                       |
 |----------------------------------------------|---------------------------------------------------------------------------------------------------------------------------|
 | `topic.prefix=orders-db`                     | Topics are called `<prefix>.<schema>.<table>`, here `orders-db.public.orders`                                             |
@@ -369,6 +429,8 @@ The connector, in `orders-connector.json`:
 | `decimal.handling.mode=string`               | `"1299.99"` instead of encoded bytes, without losing precision                                                            |
 | `*.converter.schemas.enable=false`           | Otherwise every message repeats the description of all its fields                                                         |
 | `tombstones.on.delete=true`                  | The default, written down because the consumer relies on it                                                               |
+
+</details>
 
 The services:
 
@@ -383,12 +445,19 @@ The services:
 mvn verify   # needs Docker for PostgreSQL
 ```
 
+<img src="images/tables/README/tests.webp" width="700" alt="Table: Tests (OrderControllerUnitTest, OrderControllerIntegrationTest, OrderChangeEventDeserializationTest, OrderEventListenerIntegrationTest)">
+
+<details><summary>Table as text (to search, copy and use the links)</summary>
+
+<!-- title: Tests -->
 | Test                                  | Runs with                  | Checks                                                                                      |
 |---------------------------------------|----------------------------|---------------------------------------------------------------------------------------------|
 | `OrderControllerUnitTest`             | [`@WebMvcTest`][WebMvcTest] | Validation and status codes                                                                |
 | `OrderControllerIntegrationTest`      | PostgreSQL in Testcontainers | Create, read, change and delete an order, and the table's replica identity                |
 | `OrderChangeEventDeserializationTest` | plain JUnit                | Debezium's JSON becomes the right Java object                                               |
 | `OrderEventListenerIntegrationTest`   | [`@EmbeddedKafka`][EmbeddedKafka] | Create, delete and tombstone are handled, and an unreadable message doesn't block the next |
+
+</details>
 
 No test covers Debezium itself. The way from the table to the topic is what you see when you run the project.
 
@@ -409,12 +478,19 @@ The sections above already name the main points: monitor the slot (8), make cons
 
 Debezium also runs without Kafka Connect: as **Debezium Server**, which sends to systems such as Kinesis, Pub/Sub or Redis Streams, or as a library inside a Java application.
 
+<img src="images/tables/README/alternatives-and-further-reading.webp" width="700" alt="Table: Alternatives and further reading (Kafka Connect JDBC source, PostgreSQL logical replication, AWS DMS, Fivetran, Airbyte)">
+
+<details><summary>Table as text (to search, copy and use the links)</summary>
+
+<!-- title: Alternatives and further reading -->
 | Alternative                    | Difference                                                                  |
 |--------------------------------|-----------------------------------------------------------------------------|
 | Kafka Connect JDBC source      | Polls the tables, so it misses deletes and states in between                |
 | PostgreSQL logical replication | Copies from PostgreSQL to PostgreSQL only                                   |
 | AWS DMS                        | A managed service, mainly for migrating databases to AWS                    |
 | Fivetran, Airbyte              | Made for loading data into a warehouse, not for events between services     |
+
+</details>
 
 - [Debezium: PostgreSQL connector](https://debezium.io/documentation/reference/stable/connectors/postgresql.html), the reference for every setting
 - [Debezium releases](https://debezium.io/releases/)
